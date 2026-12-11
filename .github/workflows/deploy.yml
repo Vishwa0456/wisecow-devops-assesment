@@ -1,0 +1,52 @@
+name: Wisecow CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-deploy:
+    name: Build, Push and Deploy
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Login to Docker Hub
+        run: |
+          echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login \
+            -u "${{ secrets.DOCKERHUB_USERNAME }}" \
+            --password-stdin
+
+      - name: Build Docker image
+        run: |
+          docker build \
+            -t vishwanath57/wisecow:${GITHUB_SHA} \
+            -t vishwanath57/wisecow:latest .
+
+      - name: Push Docker image
+        run: |
+          docker push vishwanath57/wisecow:${GITHUB_SHA}
+          docker push vishwanath57/wisecow:latest
+
+      - name: Update Kubernetes deployment manifest
+        run: |
+          sed -i "s|image: .*|image: vishwanath57/wisecow:${GITHUB_SHA}|" \
+            k8s/deployment.yaml
+
+      - name: Deploy to Kubernetes
+        run: |
+          kubectl apply -f k8s/
+          kubectl rollout status deployment/wisecow --timeout=120s
+
+      - name: Verify deployment
+        run: |
+          kubectl get deployments
+          kubectl get pods
+          kubectl get services
+
